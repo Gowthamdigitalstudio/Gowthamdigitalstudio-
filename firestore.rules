@@ -1,0 +1,485 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidVisitorDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'gauthamkumar2424@gmail.com' ||
+        request.auth.token.email == 'gowtham.kumar@cmr.edu.in' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation blueprint: Service
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'shortDescription', 'fullDescription',
+          'priceInr', 'deliveryTime', 'features', 'imageUrl', 'iconName',
+          'sortOrder', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'shortDescription', 'fullDescription',
+          'priceInr', 'deliveryTime', 'features', 'imageUrl', 'iconName',
+          'sortOrder', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.shortDescription is string && data.shortDescription.size() >= 5 && data.shortDescription.size() <= 240
+        && data.fullDescription is string && data.fullDescription.size() >= 10 && data.fullDescription.size() <= 1500
+        && data.priceInr is number && data.priceInr >= 0 && data.priceInr <= 10000000
+        && data.deliveryTime is string && data.deliveryTime.size() >= 2 && data.deliveryTime.size() <= 80
+        && data.features is list && data.features.size() >= 1 && data.features.size() <= 10 && data.features[0] is string
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.iconName is string && data.iconName.size() >= 1 && data.iconName.size() <= 40
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: PortfolioProject
+    function isValidPortfolioProject(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'clientName', 'summary',
+          'outcomeMetric', 'imageUrl', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'clientName', 'summary',
+          'outcomeMetric', 'imageUrl', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category is string && data.category in [
+          'Poster Designs',
+          'Advertisement Samples',
+          'Presentation Samples',
+          'Excel & Data Entry',
+          'Social Media Designs',
+          'Graphic Designing'
+        ]
+        && data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 600
+        && data.outcomeMetric is string && data.outcomeMetric.size() <= 100
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+        && data.featured is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Order
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderRef', 'customerName', 'mobile', 'email', 'serviceId',
+          'serviceTitle', 'servicePriceInr', 'projectDescription',
+          'requiredDeadline', 'attachmentUrl', 'attachmentName',
+          'attachmentSize', 'paymentMethod', 'paymentStatus', 'paymentReference',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderRef', 'customerName', 'mobile', 'email', 'serviceId',
+          'serviceTitle', 'servicePriceInr', 'projectDescription',
+          'requiredDeadline', 'attachmentUrl', 'attachmentName',
+          'attachmentSize', 'paymentMethod', 'paymentStatus', 'paymentReference',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.orderRef is string && data.orderRef.size() >= 6 && data.orderRef.size() <= 32
+        && data.orderRef.matches('^GDS-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.mobile is string && data.mobile.size() >= 8 && data.mobile.size() <= 20
+        && data.mobile.matches('^[+]?[0-9\\s\\-()]{8,20}$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 128
+        && data.serviceTitle is string && data.serviceTitle.size() >= 2 && data.serviceTitle.size() <= 120
+        && data.servicePriceInr is number && data.servicePriceInr >= 0 && data.servicePriceInr <= 10000000
+        && data.projectDescription is string && data.projectDescription.size() >= 10 && data.projectDescription.size() <= 3000
+        && data.requiredDeadline is string && data.requiredDeadline.size() >= 4 && data.requiredDeadline.size() <= 40
+        && data.attachmentUrl is string && data.attachmentUrl.size() <= 500
+        && data.attachmentName is string && data.attachmentName.size() <= 200
+        && data.attachmentSize is number && data.attachmentSize >= 0 && data.attachmentSize <= 10485760
+        && data.paymentMethod is string && data.paymentMethod in ['UPI / QR', 'Bank Transfer']
+        && data.paymentStatus is string && data.paymentStatus in ['Unpaid', 'Verification Pending', 'Paid', 'Refunded']
+        && data.paymentReference is string && data.paymentReference.size() <= 120
+        && data.status is string && data.status in ['Pending', 'In Review', 'In Progress', 'Completed', 'Cancelled']
+        && data.adminNotes is string && data.adminNotes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: PaymentProof
+    function isValidPaymentProof(data) {
+      return data.keys().hasAll([
+          'orderId', 'orderRef', 'payerName', 'paymentMethod',
+          'transactionId', 'amountInr', 'screenshotUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'orderRef', 'payerName', 'paymentMethod',
+          'transactionId', 'amountInr', 'screenshotUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId is string && isValidId(data.orderId)
+        && data.orderRef is string && data.orderRef.size() >= 6 && data.orderRef.size() <= 32
+        && data.orderRef.matches('^GDS-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && data.payerName is string && data.payerName.size() >= 2 && data.payerName.size() <= 100
+        && data.paymentMethod is string && data.paymentMethod in ['UPI / QR', 'Bank Transfer', 'PhonePe / GPay / Paytm']
+        && data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 120
+        && data.amountInr is number && data.amountInr >= 1 && data.amountInr <= 10000000
+        && data.screenshotUrl is string && data.screenshotUrl.size() <= 500
+        && data.status is string && data.status in ['Pending Verification', 'Verified', 'Rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Enquiry
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.phone is string && data.phone.size() <= 20
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 150
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2500
+        && data.status is string && data.status in ['New', 'Replied', 'Resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: BusinessSettings
+    function isValidBusinessSettings(data) {
+      return data.keys().hasAll([
+          'businessName', 'founderName', 'phone', 'whatsapp', 'email',
+          'location', 'tagline', 'instagramUrl', 'linkedinUrl', 'behanceUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'businessName', 'founderName', 'phone', 'whatsapp', 'email',
+          'location', 'tagline', 'instagramUrl', 'linkedinUrl', 'behanceUrl', 'updatedAt'
+        ])
+        && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 100
+        && data.founderName is string && data.founderName.size() >= 2 && data.founderName.size() <= 100
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 25
+        && data.whatsapp is string && data.whatsapp.size() >= 8 && data.whatsapp.size() <= 25
+        && data.email is string && data.email.size() <= 150
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.instagramUrl is string && data.instagramUrl.size() <= 300
+        && data.linkedinUrl is string && data.linkedinUrl.size() <= 300
+        && data.behanceUrl is string && data.behanceUrl.size() <= 300
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: PaymentConfig
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+          'upiId', 'upiName', 'upiPhone', 'qrImageUrl',
+          'bankAccountName', 'bankName', 'bankAccountNumber', 'bankIfsc',
+          'paymentInstructions', 'acceptUpi', 'acceptBankTransfer', 'acceptWhatsAppPay', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'upiId', 'upiName', 'upiPhone', 'qrImageUrl',
+          'bankAccountName', 'bankName', 'bankAccountNumber', 'bankIfsc',
+          'paymentInstructions', 'acceptUpi', 'acceptBankTransfer', 'acceptWhatsAppPay', 'updatedAt'
+        ])
+        && data.upiId is string && data.upiId.size() <= 100
+        && data.upiName is string && data.upiName.size() >= 2 && data.upiName.size() <= 100
+        && data.upiPhone is string && data.upiPhone.size() >= 8 && data.upiPhone.size() <= 25
+        && data.qrImageUrl is string && data.qrImageUrl.size() <= 500
+        && data.bankAccountName is string && data.bankAccountName.size() <= 100
+        && data.bankName is string && data.bankName.size() <= 100
+        && data.bankAccountNumber is string && data.bankAccountNumber.size() <= 40
+        && data.bankIfsc is string && data.bankIfsc.size() <= 20
+        && data.paymentInstructions is string && data.paymentInstructions.size() <= 500
+        && data.acceptUpi is bool
+        && data.acceptBankTransfer is bool
+        && data.acceptWhatsAppPay is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: AdminUser
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: FileAttachment (size-bounded fallback)
+    function isValidFileAttachment(data) {
+      return data.keys().hasAll(['name', 'mimeType', 'size', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['name', 'mimeType', 'size', 'dataUrl', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
+        && data.size is number && data.size >= 1 && data.size <= 450000
+        && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 620000
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: VisitorStat
+    function isValidVisitorStat(data) {
+      return data.keys().hasAll(['date', 'visits', 'uniqueVisitors', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'visits', 'uniqueVisitors', 'updatedAt'])
+        && isValidVisitorDateId(data.date)
+        && data.visits is int && data.visits >= 1 && data.visits <= 10000000
+        && data.uniqueVisitors is int && data.uniqueVisitors >= 0 && data.uniqueVisitors <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: VisitorEvent
+    function isValidVisitorEvent(data) {
+      return data.keys().hasAll(['dateKey', 'page', 'deviceType', 'source', 'isUniqueToday', 'createdAt'])
+        && data.keys().hasOnly(['dateKey', 'page', 'deviceType', 'source', 'isUniqueToday', 'createdAt'])
+        && isValidVisitorDateId(data.dateKey)
+        && data.page is string && data.page in ['home', 'services', 'portfolio', 'about', 'contact', 'terms', 'privacy', 'refund']
+        && data.deviceType is string && data.deviceType in ['Mobile', 'Tablet', 'Desktop']
+        && data.source is string && data.source.size() >= 2 && data.source.size() <= 60
+        && data.isUniqueToday is bool
+        && data.createdAt is timestamp;
+    }
+
+    // Connection test doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Services collection
+    match /services/{serviceId} {
+      allow list: if true;
+      allow get: if isValidId(serviceId);
+      allow create: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'shortDescription', 'fullDescription',
+          'priceInr', 'deliveryTime', 'features', 'imageUrl', 'iconName',
+          'sortOrder', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // Portfolio collection
+    match /portfolio/{projectId} {
+      allow list: if true;
+      allow get: if isValidId(projectId);
+      allow create: if isAdmin()
+        && isValidId(projectId)
+        && isValidPortfolioProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(projectId)
+        && isValidPortfolioProject(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'clientName', 'summary',
+          'outcomeMetric', 'imageUrl', 'featured', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // Orders collection (PII strictly restricted to admin)
+    match /orders/{orderId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(orderId);
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().status == 'Pending'
+        && incoming().paymentStatus in ['Verification Pending', 'Paid']
+        && incoming().paymentReference.size() >= 4
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().orderRef == existing().orderRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNotes', 'paymentMethod', 'paymentStatus', 'paymentReference', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Payment proofs collection (PII strictly restricted to admin)
+    match /payment_proofs/{proofId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(proofId);
+      allow create: if isValidId(proofId)
+        && isValidPaymentProof(incoming())
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && incoming().status in ['Pending Verification', 'Verified']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(proofId)
+        && isValidPaymentProof(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().orderRef == existing().orderRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(proofId);
+    }
+
+    // Enquiries collection (PII strictly restricted to admin)
+    match /enquiries/{enquiryId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(enquiryId);
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    // Settings collection ('business' and 'payment' publicly readable, admin-only write)
+    match /settings/{settingId} {
+      allow list: if isAdmin();
+      allow get: if isValidId(settingId) && (settingId == 'business' || settingId == 'payment' || isAdmin());
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && (
+          (settingId == 'business' && isValidBusinessSettings(incoming())) ||
+          (settingId == 'payment' && isValidPaymentConfig(incoming()))
+        )
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'business'
+            && isValidBusinessSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName', 'founderName', 'phone', 'whatsapp', 'email',
+              'location', 'tagline', 'instagramUrl', 'linkedinUrl', 'behanceUrl', 'updatedAt'
+            ])
+          ) || (
+            settingId == 'payment'
+            && isValidPaymentConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'upiId', 'upiName', 'upiPhone', 'qrImageUrl',
+              'bankAccountName', 'bankName', 'bankAccountNumber', 'bankIfsc',
+              'paymentInstructions', 'acceptUpi', 'acceptBankTransfer', 'acceptWhatsAppPay', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Admins collection
+    match /admins/{uid} {
+      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Order attachments fallback (PII strictly restricted to admin)
+    match /order_attachments/{attachmentId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(attachmentId);
+      allow create: if isValidId(attachmentId)
+        && isValidFileAttachment(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(attachmentId);
+    }
+
+    // Portfolio assets fallback (admin-created, publicly readable)
+    match /portfolio_assets/{assetId} {
+      allow list: if isAdmin();
+      allow get: if isValidId(assetId);
+      allow create: if isAdmin()
+        && isValidId(assetId)
+        && isValidFileAttachment(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Daily visitor analytics (increment-only by public visitors, readable strictly by admin)
+    match /visitor_stats/{dateKey} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidVisitorDateId(dateKey);
+      allow create: if isValidVisitorDateId(dateKey)
+        && isValidVisitorStat(incoming())
+        && incoming().date == dateKey
+        && incoming().visits == 1
+        && (incoming().uniqueVisitors == 0 || incoming().uniqueVisitors == 1)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidVisitorDateId(dateKey)
+        && isValidVisitorStat(incoming())
+        && incoming().date == existing().date
+        && incoming().visits == existing().visits + 1
+        && incoming().uniqueVisitors >= existing().uniqueVisitors
+        && incoming().uniqueVisitors <= existing().uniqueVisitors + 1
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['visits', 'uniqueVisitors', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Recent non-PII visitor events (create-only by public visitors, readable/deletable strictly by admin)
+    match /visitor_events/{eventId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(eventId);
+      allow create: if isValidId(eventId)
+        && isValidVisitorEvent(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+  }
+}
